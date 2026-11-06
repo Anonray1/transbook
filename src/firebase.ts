@@ -2,6 +2,7 @@ import { initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
+import { toast } from './components/Toaster';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -28,6 +29,15 @@ export interface FirestoreErrorInfo {
   }
 }
 
+/** Turns raw Firestore errors into something a user can act on. */
+function friendlyMessage(raw: string) {
+  if (/permission|insufficient/i.test(raw)) return "You don't have permission to do that.";
+  if (/requires an index/i.test(raw)) return 'The database is still setting up an index. Please try again in a minute.';
+  if (/offline|unavailable|network/i.test(raw)) return 'You seem to be offline. Check your connection and try again.';
+  if (/already been taken|just booked/i.test(raw)) return raw;
+  return 'Something went wrong. Please try again.';
+}
+
 export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
@@ -42,5 +52,6 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
   }
   const errorMessage = JSON.stringify(errInfo);
   console.error('Firestore Error: ', errorMessage);
+  toast.error(friendlyMessage(errInfo.error));
   throw new Error(errorMessage);
 }

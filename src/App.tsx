@@ -8,6 +8,8 @@ import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-d
 import { AuthProvider, useAuth } from './AuthContext';
 import { ThemeProvider, useTheme } from './ThemeContext';
 import Navbar from './components/Navbar';
+import AIAssistant from './components/AIAssistant';
+import Toaster from './components/Toaster';
 import Landing from './pages/Landing';
 import Home from './pages/Home';
 import Login from './pages/Login';
@@ -65,9 +67,11 @@ export default function App() {
         <Router>
           <div className="min-h-screen bg-neutral-50 dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 font-sans transition-colors duration-300">
             <Navbar />
-            <main className="container mx-auto px-4 py-8">
+            <main className="container mx-auto px-4 py-8 pb-24 sm:pb-8">
               <AnimatedRoutes />
             </main>
+            <AIAssistant />
+            <Toaster />
           </div>
         </Router>
       </AuthProvider>

@@ -1,10 +1,10 @@
 {
-  "projectId": "ai-studio-applet-webapp-3e381",
-  "appId": "1:536795409446:web:82b12fa44daef46bd60ae7",
-  "apiKey": "AIzaSyD2DnfEw87eD4R4si7-X7YIVE7bNttrwd4",
-  "authDomain": "ai-studio-applet-webapp-3e381.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-03909605-68e5-4607-b483-7886cda26fd0",
-  "storageBucket": "ai-studio-applet-webapp-3e381.firebasestorage.app",
-  "messagingSenderId": "536795409446",
+  "projectId": "transbook-4d640",
+  "appId": "1:406831217354:web:baa92511706027a5e5d233",
+  "apiKey": "AIzaSyCPsQGAR9IFNDbklu6ZvMkaGPK3y2tXemo",
+  "authDomain": "transbook-4d640.firebaseapp.com",
+  "firestoreDatabaseId": "(default)",
+  "storageBucket": "transbook-4d640.firebasestorage.app",
+  "messagingSenderId": "406831217354",
   "measurementId": ""
 }

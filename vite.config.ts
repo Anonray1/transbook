@@ -7,9 +7,7 @@ export default defineConfig(({mode}) => {
   const env = loadEnv(mode, '.', '');
   return {
     plugins: [react(), tailwindcss()],
-    define: {
-      'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),
-    },
+    // GEMINI_API_KEY is deliberately NOT exposed to the browser; the AI assistant calls Gemini from server.ts.
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

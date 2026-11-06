@@ -1,10 +1,20 @@
 import express from 'express';
 import { createServer as createViteServer } from 'vite';
 import path from 'path';
+import fs from 'fs';
 import { Resend } from 'resend';
 import dotenv from 'dotenv';
+import { initializeApp } from 'firebase-admin/app';
+import { getAuth, DecodedIdToken } from 'firebase-admin/auth';
+import { askAssistant, assistantConfigured, AssistantRequest } from './assistant';
 
 dotenv.config();
+
+// Only the project ID is needed to verify Firebase ID tokens (no service account required).
+const firebaseConfig = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'firebase-applet-config.json'), 'utf8'));
+initializeApp({ projectId: firebaseConfig.projectId });
+
+const isProduction = process.env.NODE_ENV === 'production' || process.argv.includes('--prod');
 
 let resend: Resend | null = null;
 
@@ -20,15 +30,61 @@ function getResend() {
   return resend;
 }
 
+function escapeHtml(value: unknown) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .slice(0, 200);
+}
+
+/** Returns the signed-in Firebase user from the "Authorization: Bearer <idToken>" header, or null. */
+async function getUser(req: express.Request): Promise<DecodedIdToken | null> {
+  const header = req.headers.authorization || '';
+  if (!header.startsWith('Bearer ')) return null;
+  try {
+    return await getAuth().verifyIdToken(header.slice(7));
+  } catch {
+    return null;
+  }
+}
+
+/** Tiny in-memory rate limiter: at most `limit` calls per key per `windowMs`. */
+function rateLimiter(limit: number, windowMs: number) {
+  const hits = new Map<string, number[]>();
+  return (key: string) => {
+    const now = Date.now();
+    const recent = (hits.get(key) || []).filter(t => now - t < windowMs);
+    if (recent.length >= limit) return false;
+    recent.push(now);
+    hits.set(key, recent);
+    return true;
+  };
+}
+
+const emailLimiter = rateLimiter(10, 60 * 60 * 1000);
+const assistantLimiter = rateLimiter(30, 10 * 60 * 1000);
+
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
 
-  app.use(express.json());
+  app.use(express.json({ limit: '100kb' }));
 
-  // API Route: Send Confirmation Email
+  // API Route: Send Confirmation Email (signed-in users only, always to their own address)
   app.post('/api/send-confirmation', async (req, res) => {
-    const { email, name, origin, destination, date } = req.body;
+    const user = await getUser(req);
+    if (!user?.email) {
+      return res.status(401).json({ error: 'Sign in required' });
+    }
+    if (!emailLimiter(user.uid)) {
+      return res.status(429).json({ error: 'Too many emails, try again later' });
+    }
+
+    const { name, origin, destination, date, seats } = req.body;
+    const seatList = Array.isArray(seats) ? seats.map(escapeHtml).join(', ') : '';
 
     const resendClient = getResend();
     if (!resendClient) {
@@ -38,16 +94,17 @@ async function startServer() {
     try {
       const { data, error } = await resendClient.emails.send({
         from: 'TransBook <onboarding@resend.dev>', // You can update this once you verify your domain
-        to: [email],
+        to: [user.email],
         subject: 'Booking Confirmation - TransBook',
         html: `
           <div style="font-family: sans-serif; padding: 20px; color: #333;">
             <h2 style="color: #2563eb;">Booking Confirmed!</h2>
-            <p>Hello <strong>${name}</strong>,</p>
+            <p>Hello <strong>${escapeHtml(name)}</strong>,</p>
             <p>Your trip has been successfully booked. Here are your details:</p>
             <div style="background: #f3f4f6; padding: 15px; border-radius: 8px; margin: 20px 0;">
-              <p style="margin: 5px 0;"><strong>Route:</strong> ${origin} &rarr; ${destination}</p>
-              <p style="margin: 5px 0;"><strong>Date:</strong> ${date}</p>
+              <p style="margin: 5px 0;"><strong>Route:</strong> ${escapeHtml(origin)} &rarr; ${escapeHtml(destination)}</p>
+              <p style="margin: 5px 0;"><strong>Date:</strong> ${escapeHtml(date)}</p>
+              ${seatList ? `<p style="margin: 5px 0;"><strong>Seat(s):</strong> ${seatList}</p>` : ''}
             </div>
             <p>Thank you for choosing TransBook!</p>
             <hr style="border: 0; border-top: 1px solid #eee; margin: 20px 0;">
@@ -66,8 +123,48 @@ async function startServer() {
     }
   });
 
+  // API Route: AI assistant (works for guests too, but rate-limited per user / IP)
+  app.post('/api/assistant', async (req, res) => {
+    if (!assistantConfigured()) {
+      return res.status(503).json({ error: 'The AI assistant is not configured (missing GEMINI_API_KEY).' });
+    }
+    const user = await getUser(req);
+    if (!assistantLimiter(user?.uid || req.ip || 'anon')) {
+      return res.status(429).json({ error: "You're sending messages too fast. Please wait a moment." });
+    }
+
+    const body = req.body as AssistantRequest;
+    const messages = (Array.isArray(body?.messages) ? body.messages : [])
+      .slice(-10)
+      .map(m => ({ role: m.role === 'assistant' ? 'assistant' as const : 'user' as const, text: String(m.text || '').slice(0, 1000) }))
+      .filter(m => m.text.trim());
+    if (!messages.length || messages[messages.length - 1].role !== 'user') {
+      return res.status(400).json({ error: 'Message required' });
+    }
+
+    const ctx = body.context || ({} as AssistantRequest['context']);
+    try {
+      const result = await askAssistant({
+        messages,
+        context: {
+          page: String(ctx.page || '/').slice(0, 100),
+          signedIn: !!user,
+          // Admin status is only trusted as a hint for navigation; the /admin route and Firestore rules still enforce it.
+          isAdmin: !!user && !!ctx.isAdmin,
+          name: user ? String(ctx.name || '').slice(0, 60) : undefined,
+          trips: user && Array.isArray(ctx.trips) ? ctx.trips.slice(0, 40) : [],
+          bookings: user && Array.isArray(ctx.bookings) ? ctx.bookings.slice(0, 20) : [],
+        },
+      });
+      res.json(result);
+    } catch (err) {
+      console.error('Assistant error:', err);
+      res.status(502).json({ error: 'The assistant is unavailable right now. Please try again.' });
+    }
+  });
+
   // Vite middleware for development
-  if (process.env.NODE_ENV !== 'production') {
+  if (!isProduction) {
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',

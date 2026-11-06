@@ -10,30 +10,60 @@ service cloud.firestore {
     function isSignedIn() {
       return request.auth != null;
     }
-    
+
     function isValidId(id) {
       return id is string && id.size() <= 128;
     }
 
     function isAdmin() {
-      return isSignedIn() && 
+      return isSignedIn() &&
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    // Accounts allowed to register as admin. Keep in sync with ADMIN_EMAILS in src/pages/Register.tsx.
+    function isAdminEmail() {
+      return request.auth.token.email != null &&
+        request.auth.token.email.lower() in ['admin@transbook.com', 'ojomarvelous605@gmail.com'];
+    }
+
+    function tripPath(tripId) {
+      return /databases/$(database)/documents/trips/$(tripId);
     }
 
     // User profiles
     match /users/{userId} {
       allow get: if isSignedIn();
-      allow create: if isSignedIn() && request.auth.uid == userId;
-      allow update: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      // The role is checked here, not trusted from the browser: only whitelisted emails may become admin.
+      allow create: if isSignedIn() && request.auth.uid == userId &&
+        (request.resource.data.role == 'user' ||
+          (request.resource.data.role == 'admin' && isAdminEmail()));
+      // Users may edit their own profile but never their own role.
+      allow update: if isAdmin() || (
+        isSignedIn() && request.auth.uid == userId &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role'])
+      );
     }
 
     // Bookings
     match /bookings/{bookingId} {
-      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      // A booking must belong to the caller, carry the trip's real price, and point at a seat
+      // that the same transaction marks as booked on the trip.
+      allow create: if isSignedIn() &&
+        request.resource.data.userId == request.auth.uid &&
+        request.resource.data.status in ['pending', 'confirmed'] &&
+        request.resource.data.price == get(tripPath(request.resource.data.tripId)).data.price &&
+        getAfter(tripPath(request.resource.data.tripId)).data.bookedSeats.hasAny([request.resource.data.seatNumber]);
       allow get: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
       allow delete: if isAdmin();
-      allow update: if isAdmin();
+      // Admins can change anything; owners can only cancel their own active booking.
+      allow update: if isAdmin() || (
+        isSignedIn() &&
+        resource.data.userId == request.auth.uid &&
+        resource.data.status != 'cancelled' &&
+        request.resource.data.status == 'cancelled' &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+      );
     }
 
     // Vehicles
@@ -46,9 +76,13 @@ service cloud.firestore {
     match /trips/{tripId} {
       allow read: if isSignedIn();
       allow create, delete: if isAdmin();
+      // Non-admins may only move seats between the available and booked lists;
+      // the total number of seats on the trip can never change.
       allow update: if isAdmin() || (
-        isSignedIn() && 
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['bookedSeats', 'availableSeats'])
+        isSignedIn() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['bookedSeats', 'availableSeats']) &&
+        request.resource.data.bookedSeats.size() + request.resource.data.availableSeats.size() ==
+          resource.data.bookedSeats.size() + resource.data.availableSeats.size()
       );
     }
   }

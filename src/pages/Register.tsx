@@ -28,9 +28,9 @@ export default function Register() {
       const userCredential = await createUserWithEmailAndPassword(auth, email, password);
       const user = userCredential.user;
 
-      // Determine role: project-specific admin check
-      const adminEmails = ['admin@transbook.com', 'ojomarvelous605@gmail.com'];
-      const role = adminEmails.includes(email.toLowerCase()) ? 'admin' : 'user';
+      // Determine role. Firestore rules enforce the same list, so this can't be forged from the browser.
+      const ADMIN_EMAILS = ['admin@transbook.com', 'ojomarvelous605@gmail.com'];
+      const role = ADMIN_EMAILS.includes(email.toLowerCase()) ? 'admin' : 'user';
 
       await setDoc(doc(db, 'users', user.uid), {
         name,
