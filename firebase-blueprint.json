@@ -1,0 +1,82 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile information",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["user", "admin"] }
+      },
+      "required": ["name", "email", "role"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "A trip booking record",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "tripId": { "type": "string" },
+        "origin": { "type": "string" },
+        "destination": { "type": "string" },
+        "date": { "type": "string", "format": "date" },
+        "seatNumber": { "type": "string" },
+        "price": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "cancelled"] }
+      },
+      "required": ["userId", "tripId", "origin", "destination", "date", "seatNumber", "createdAt"]
+    },
+    "Vehicle": {
+      "title": "Vehicle",
+      "description": "Information about a transport vehicle",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "type": { "type": "string", "enum": ["bus", "car", "van"] },
+        "licensePlate": { "type": "string" },
+        "capacity": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "maintenance", "inactive"] }
+      },
+      "required": ["name", "type", "capacity"]
+    },
+    "Trip": {
+      "title": "Trip",
+      "description": "A scheduled transport trip",
+      "type": "object",
+      "properties": {
+        "vehicleId": { "type": "string" },
+        "vehicleName": { "type": "string" },
+        "origin": { "type": "string" },
+        "destination": { "type": "string" },
+        "departureTime": { "type": "string", "format": "date-time" },
+        "price": { "type": "number" },
+        "availableSeats": { "type": "array", "items": { "type": "string" } },
+        "bookedSeats": { "type": "array", "items": { "type": "string" } },
+        "status": { "type": "string", "enum": ["scheduled", "in-progress", "completed", "cancelled"] }
+      },
+      "required": ["vehicleId", "origin", "destination", "departureTime", "price"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User profiles"
+    },
+    "/bookings/{bookingId}": {
+      "schema": "Booking",
+      "description": "Transport bookings"
+    },
+    "/vehicles/{vehicleId}": {
+      "schema": "Vehicle",
+      "description": "Registered vehicles"
+    },
+    "/trips/{tripId}": {
+      "schema": "Trip",
+      "description": "Scheduled transport trips"
+    }
+  }
+}

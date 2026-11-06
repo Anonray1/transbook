@@ -1,0 +1,6 @@
+{
+  "name": "TransBook - Transport Booking System",
+  "description": "A complete transport booking system with user authentication, booking management, and an admin dashboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
