@@ -41,3 +41,10 @@ A professional React + Firebase transport booking system built for a final year 
 4. Copy `.env.example` to `.env` and set `GEMINI_API_KEY` (free key from https://aistudio.google.com/apikey) and optionally `RESEND_API_KEY`.
 5. Run `npm run dev` to start the local development server at http://localhost:3000.
 6. For production: `npm run build` then `npm start`.
+
+## Deploying to Vercel
+The site is built by Vite into `dist/`, and the two server endpoints run as Vercel functions in `api/`
+(they share their code with the local server in `server/handlers.ts`). `vercel.json` already configures this.
+1. Import the GitHub repository at https://vercel.com/new (framework: Vite, settings are picked up from `vercel.json`).
+2. In Project Settings → Environment Variables add `GEMINI_API_KEY` (and `RESEND_API_KEY` for emails).
+3. In the Firebase console → Authentication → Settings → Authorized domains, add your `*.vercel.app` domain.
